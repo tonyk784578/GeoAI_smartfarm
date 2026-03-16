@@ -52,19 +52,19 @@ def seed_demo_data():
     from datetime import datetime
     from src.database.db_models import Farm, Sensor, init_db, get_session
 
-    # 테이블이 없으면 생성
+    # 1. 테이블 초기화 (없으면 생성)
     init_db()
     db = get_session()
 
     try:
-        # 농장 데이터가 이미 있으면 건너뜀
+        # 2. 기존 데이터 있으면 시딩 건너뜀 (멱등성)
         if db.query(Farm).count() > 0:
             logger.info("DB에 이미 데이터가 있습니다. 시딩을 건너뜁니다.")
             return
 
         logger.info("데모 농장 및 센서 데이터 생성 중...")
 
-        # 데모 농장 생성 (PostGIS 폴리곤으로 경계 설정)
+        # 3. 데모 농장 생성 및 flush (farm.id 확보)
         farm = Farm(
             name        = "데모 농장 Alpha",
             description = "개발 및 테스트용 데모 농장입니다.",
@@ -78,7 +78,7 @@ def seed_demo_data():
         db.add(farm)
         db.flush()  # farm.id 확보 (commit 전에 PK 필요)
 
-        # 데모 센서 3개 생성
+        # 4. 데모 센서 3개 생성
         sensors = [
             Sensor(
                 sensor_id   = "sensor_01",
@@ -106,6 +106,7 @@ def seed_demo_data():
             ),
         ]
         db.add_all(sensors)
+        # 5. 커밋
         db.commit()
 
         logger.info("데모 농장 1개, 센서 %d개 생성 완료.", len(sensors))

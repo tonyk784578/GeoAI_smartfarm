@@ -279,17 +279,20 @@ def calculate_growth_index(
     Returns:
         'growth_index', 'environment_status' 컬럼이 추가된 DataFrame
     """
+    # 1. 저장된 ML 모델 로드 시도
     try:
         model = CropGrowthModel.load(model_name)
     except FileNotFoundError:
         if train_if_missing:
+            # 2. 모델 없고 train_if_missing=True → 합성 레이블로 학습 후 저장
             logger.info("저장된 모델 없음 → 합성 레이블로 새 모델 학습.")
             model = CropGrowthModel()
             model.fit(df)
             model.save(model_name)
         else:
-            # 규칙 기반 폴백 (모델 저장 안 함)
+            # 3. 모델 없고 train_if_missing=False → 규칙 기반 폴백 (저장 안 함)
             logger.info("저장된 모델 없음 → 규칙 기반 폴백 사용.")
             model = CropGrowthModel()
 
+    # 4. 생장 지수 예측 및 반환
     return model.predict(df)

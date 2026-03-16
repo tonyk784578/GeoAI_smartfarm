@@ -54,48 +54,42 @@ def _bucket_df(df: pd.DataFrame, interval_minutes: int) -> pd.DataFrame:
     Returns:
         (sensor_id, bucket_start) 기준으로 집계된 DataFrame
     """
+    # 1. timestamp 컬럼 datetime 변환
     df = df.copy()
     df["timestamp"] = pd.to_datetime(df["timestamp"])
 
-    # DataFrame에 실제 존재하는 센서 컬럼만 집계 대상으로 선택
+    # 2. 집계 가능한 센서 컬럼 필터링 (없으면 빈 DataFrame 반환)
     agg_cols = [c for c in SENSOR_COLUMNS if c in df.columns]
-
-    # ── [버그 수정] 집계할 컬럼이 없으면 빈 DataFrame 반환 ──────────────────
     if not agg_cols:
         logger.warning("_bucket_df: 집계할 센서 컬럼이 없습니다.")
         return pd.DataFrame()
 
-    # pandas 2.x 권장 리샘플 규칙 문자열 (예: "10min", "60min")
+    # 3. pandas resample 규칙 문자열 생성 (예: "10min", "60min")
     rule = f"{interval_minutes}min"
 
     df = df.set_index("timestamp")
 
     if "sensor_id" in df.columns:
-        # 센서별로 독립 리샘플링
+        # 4. 센서별(sensor_id) 독립 리샘플 → 평균 + reading_count 계산
         buckets = []
         for sensor_id, group in df.groupby("sensor_id"):
-            # 숫자 컬럼만 추출하여 리샘플
             numeric = group[[c for c in agg_cols if c in group.columns]]
             resampled = numeric.resample(rule).mean()
             resampled["sensor_id"] = sensor_id
 
-            # 버킷별 원시 측정 횟수 계산
-            if agg_cols:
-                # 첫 번째 컬럼의 non-NaN 개수를 reading_count로 사용
-                count_col = agg_cols[0]
-                if count_col in group.columns:
-                    resampled["reading_count"] = (
-                        group[[count_col]].resample(rule).count().iloc[:, 0]
-                    )
-                else:
-                    resampled["reading_count"] = 0
+            # 첫 번째 컬럼의 non-NaN 개수를 reading_count로 사용
+            count_col = agg_cols[0]
+            if count_col in group.columns:
+                resampled["reading_count"] = (
+                    group[[count_col]].resample(rule).count().iloc[:, 0]
+                )
             else:
                 resampled["reading_count"] = 0
 
             resampled.index.name = "bucket_start"
             buckets.append(resampled.reset_index())
 
-        # 모든 센서 결과를 하나로 합침
+        # 5. 모든 센서 결과 병합 후 반환
         return pd.concat(buckets, ignore_index=True) if buckets else pd.DataFrame()
     else:
         # sensor_id 컬럼이 없는 경우 전체를 단일 그룹으로 집계

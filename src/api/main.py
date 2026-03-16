@@ -277,12 +277,13 @@ def growth_analysis(
       - anomaly_count      : 기간 내 이상치 건수
       - total_readings     : 기간 내 총 측정 건수
     """
-    # 시간 범위 결정
+    # 1. 시간 범위 결정 (start/end 파라미터 우선, 없으면 hours로 계산)
     if end is None:
         end = datetime.utcnow()
     if start is None:
         start = end - timedelta(hours=hours)
 
+    # 2. DB에서 원시 센서 데이터 조회
     q = db.query(SensorData).filter(
         SensorData.timestamp >= start,
         SensorData.timestamp <= end,
@@ -295,7 +296,7 @@ def growth_analysis(
     if not rows:
         return {"message": "요청 기간 내 데이터가 없습니다.", "results": []}
 
-    # ORM 행 → pandas DataFrame 변환
+    # 3. ORM 행 → pandas DataFrame 변환
     df = pd.DataFrame([{
         "timestamp":     r.timestamp,
         "sensor_id":     r.sensor_id,
@@ -305,11 +306,11 @@ def growth_analysis(
         "light":         r.light,
     } for r in rows])
 
-    # ── AI 파이프라인 실행 ────────────────────────────────────────────────────
-    df = calculate_growth_index(df)  # 생장 지수 계산 (RandomForest 또는 규칙 기반)
-    df = detect_anomalies(df)        # 이상치 탐지 (Isolation Forest)
+    # 4. AI 파이프라인 실행 (생장 지수 계산 → 이상치 탐지)
+    df = calculate_growth_index(df)
+    df = detect_anomalies(df)
 
-    # 센서별 요약 집계
+    # 5. 센서별 요약 집계 후 반환
     period_hours = round((end - start).total_seconds() / 3600, 1)
     summary = []
     for sid, group in df.groupby("sensor_id"):

@@ -211,6 +211,7 @@ def send_batch(records: list[dict], base_url: str, dry_run: bool) -> tuple[int, 
     레코드 리스트를 BATCH_SIZE 단위로 나눠 API로 전송합니다.
     dry_run=True이면 실제 전송 없이 첫 5건만 출력합니다.
     """
+    # 1. dry_run이면 첫 5건 출력 후 반환
     if dry_run:
         logger.info("[DRY RUN] 실제 전송 없이 처음 5건만 출력합니다:")
         for r in records[:5]:
@@ -221,12 +222,14 @@ def send_batch(records: list[dict], base_url: str, dry_run: bool) -> tuple[int, 
     total_ok = 0
     total_ng = 0
 
+    # 2. BATCH_SIZE 단위로 배치 분할
     total_batches = (len(records) + BATCH_SIZE - 1) // BATCH_SIZE
     for i in range(0, len(records), BATCH_SIZE):
-        batch       = records[i : i + BATCH_SIZE]
-        batch_num   = i // BATCH_SIZE + 1
-        body        = json.dumps(batch, ensure_ascii=False).encode("utf-8")
+        batch     = records[i : i + BATCH_SIZE]
+        batch_num = i // BATCH_SIZE + 1
 
+        # 3. 각 배치 JSON 직렬화 후 POST 요청 생성
+        body = json.dumps(batch, ensure_ascii=False).encode("utf-8")
         req = Request(
             url,
             data    = body,
@@ -236,6 +239,7 @@ def send_batch(records: list[dict], base_url: str, dry_run: bool) -> tuple[int, 
 
         try:
             with urlopen(req, timeout=30) as resp:
+                # 4. 응답 파싱 → 수락/거부 건수 누적
                 result   = json.loads(resp.read().decode("utf-8"))
                 accepted = result.get("accepted", 0)
                 rejected = result.get("rejected", 0)
@@ -247,13 +251,13 @@ def send_batch(records: list[dict], base_url: str, dry_run: bool) -> tuple[int, 
                     batch_num, total_batches, accepted, rejected
                 )
 
-                # 거부된 항목 상세 출력
                 for detail in result.get("rejected_details", []):
                     logger.warning(
                         "    거부: sensor=%s, 사유=%s",
                         detail.get("sensor_id"), detail.get("reason")
                     )
 
+        # 5. HTTP 오류 / 연결 실패 각각 처리
         except HTTPError as e:
             body_text = e.read().decode("utf-8", errors="replace")
             logger.error("  배치 %d HTTP %d 오류: %s", batch_num, e.code, body_text)

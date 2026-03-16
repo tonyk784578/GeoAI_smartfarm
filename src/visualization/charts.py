@@ -9,13 +9,10 @@ FastAPI가 이 스펙을 JSON으로 반환하면 프론트엔드의 Plotly.js가
     → float NaN을 Python None으로 변환하여 JSON null로 올바르게 직렬화
 """
 
-import logging
 import math
 from typing import Any
 
 import pandas as pd
-
-logger = logging.getLogger(__name__)
 
 # 채널별 표시 설정 (레이블, 단위, 색상)
 CHANNEL_CONFIG: dict[str, dict[str, str]] = {

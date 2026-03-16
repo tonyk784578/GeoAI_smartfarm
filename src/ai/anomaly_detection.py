@@ -200,9 +200,11 @@ def detect_anomalies(
     Returns:
         'is_anomaly', 'anomaly_score' 컬럼이 추가된 DataFrame
     """
+    # 1. 저장된 모델 로드 시도
     try:
         detector = SensorAnomalyDetector.load(model_name)
     except FileNotFoundError:
+        # 2. 모델 없으면 현재 데이터로 학습 후 저장
         if not train_if_missing:
             raise
         logger.warning("저장된 모델 없음 → 현재 데이터로 새 모델 학습.")
@@ -210,4 +212,5 @@ def detect_anomalies(
         detector.fit(df)
         detector.save(model_name)
 
+    # 3. 이상치 예측 및 결과 반환
     return detector.predict(df)
