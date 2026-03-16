@@ -28,6 +28,13 @@ const STATUS_COLOR = {
   default: "#6B7280",
 };
 
+const STATUS_PALETTE = {
+  Good:    { main: "#16A34A", light: "#4ADE80", dark: "#14532D" },
+  Normal:  { main: "#D97706", light: "#FCD34D", dark: "#92400E" },
+  Stress:  { main: "#DC2626", light: "#F87171", dark: "#991B1B" },
+  default: { main: "#6B7280", light: "#9CA3AF", dark: "#374151" },
+};
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // [보안] HTML 이스케이프 (XSS 방지)
@@ -122,28 +129,60 @@ document.getElementById("layer-control").addEventListener("click", (e) => {
 /**
  * 환경 상태에 따른 SVG 핀 마커 스타일을 반환합니다.
  * @param {string} status - "Good" | "Normal" | "Stress"
- * @param {string} labelText - 마커 위에 표시할 텍스트
+ * @param {string} labelText - 마커 레이블 텍스트 (sensor_id)
  */
 function makeSensorStyle(status, labelText) {
-  const color = STATUS_COLOR[status] || STATUS_COLOR.default;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 28 36">
-    <path d="M14 0C6.268 0 0 6.268 0 14c0 9.333 14 22 14 22S28 23.333 28 14C28 6.268 21.732 0 14 0z"
-          fill="${color}" stroke="#fff" stroke-width="2"/>
-    <circle cx="14" cy="14" r="5" fill="#fff" opacity="0.9"/>
+  const c = STATUS_PALETTE[status] || STATUS_PALETTE.default;
+
+  // 센서 ID만 추출 (첫 줄 = sensor_id, 두 번째 줄 = GI 정보)
+  const sensorId = labelText.split("\n")[0];
+
+  // 모던 그라디언트 핀 마커
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="58" viewBox="0 0 44 58">
+    <defs>
+      <linearGradient id="pinGrad" x1="30%" y1="0%" x2="70%" y2="100%">
+        <stop offset="0%" stop-color="${c.light}"/>
+        <stop offset="100%" stop-color="${c.main}"/>
+      </linearGradient>
+      <filter id="pinShadow" x="-40%" y="-20%" width="180%" height="160%">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="2.5"/>
+        <feOffset dx="0" dy="3"/>
+        <feComponentTransfer>
+          <feFuncA type="linear" slope="0.35"/>
+        </feComponentTransfer>
+        <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+    </defs>
+    <!-- 핀 외곽 (그림자) -->
+    <path d="M22 3C12.059 3 4 11.059 4 21c0 13.5 18 34 18 34S40 34.5 40 21C40 11.059 31.941 3 22 3z"
+          fill="url(#pinGrad)" filter="url(#pinShadow)"/>
+    <!-- 흰색 외곽 링 -->
+    <circle cx="22" cy="21" r="11" fill="white" opacity="0.95"/>
+    <!-- 내부 컬러 원 -->
+    <circle cx="22" cy="21" r="7.5" fill="${c.main}"/>
+    <!-- 내부 아이콘 (작은 잎 모양) -->
+    <path d="M22 15 C19 17 17 20 18.5 23 C20 25 24 24.5 25.5 22 C27 19.5 25 16 22 15 Z"
+          fill="white" opacity="0.9"/>
+    <line x1="22" y1="22" x2="22" y2="25.5" stroke="white" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+    <!-- 하이라이트 -->
+    <ellipse cx="19.5" cy="17.5" rx="2.2" ry="1.3" fill="white" opacity="0.4"/>
   </svg>`;
 
   return new ol.style.Style({
     image: new ol.style.Icon({
-      src:    "data:image/svg+xml;base64," + btoa(svg),
-      anchor: [0.5, 1.0],  // 핀 끝이 좌표에 위치
+      src:    "data:image/svg+xml," + encodeURIComponent(svg),
+      anchor: [0.5, 1.0],
       scale:  1.0,
     }),
     text: new ol.style.Text({
-      text:         labelText,
-      offsetY:      -44,
-      font:         "bold 12px Malgun Gothic, sans-serif",
+      text:         sensorId,
+      offsetY:      -68,
+      font:         "bold 11px 'Segoe UI', Malgun Gothic, sans-serif",
       fill:         new ol.style.Fill({ color: "#fff" }),
-      stroke:       new ol.style.Stroke({ color: "#000", width: 2 }),
+      stroke:       new ol.style.Stroke({ color: c.dark, width: 3 }),
+      padding:      [3, 6, 3, 6],
+      backgroundFill:   new ol.style.Fill({ color: c.dark + "CC" }),
+      backgroundStroke: new ol.style.Stroke({ color: c.main, width: 1 }),
       textBaseline: "bottom",
     }),
   });
@@ -200,14 +239,21 @@ olMap.on("pointermove", (evt) => {
 function buildTooltipHtml(p) {
   const gi     = p.growth_index != null ? Number(p.growth_index).toFixed(1) : "—";
   const status = escapeHtml(p.environment_status) || "—";
-  const color  = escapeHtml(STATUS_COLOR[p.environment_status] || "#000");
+  const color  = STATUS_COLOR[p.environment_status] || STATUS_COLOR.default;
+  const temp   = p.temperature  != null ? Number(p.temperature).toFixed(1)  + " °C" : "—";
+  const soil   = p.soil_moisture != null ? Number(p.soil_moisture).toFixed(1) + " %"  : "—";
+  const hum    = p.humidity     != null ? Number(p.humidity).toFixed(1)     + " %"  : "—";
   return `
-    <div style="line-height:1.6;min-width:140px">
-      <strong>${escapeHtml(p.sensor_id)}</strong><br/>
-      생장 지수: <strong>${gi}</strong><br/>
-      환경 상태: <strong style="color:${color}">${status}</strong><br/>
-      기온: ${p.temperature != null ? Number(p.temperature).toFixed(1) + " °C" : "—"}<br/>
-      토양 수분: ${p.soil_moisture != null ? Number(p.soil_moisture).toFixed(1) + " %" : "—"}
+    <div style="min-width:160px">
+      <strong>${escapeHtml(p.sensor_id)}</strong>
+      <div class="tooltip-divider"></div>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:0.15rem 0.55rem">
+        <span style="color:rgba(255,255,255,.5)">생장 지수</span><strong>${gi}</strong>
+        <span style="color:rgba(255,255,255,.5)">환경 상태</span><strong style="color:${color}">${status}</strong>
+        <span style="color:rgba(255,255,255,.5)">기온</span><span>${temp}</span>
+        <span style="color:rgba(255,255,255,.5)">토양</span><span>${soil}</span>
+        <span style="color:rgba(255,255,255,.5)">습도</span><span>${hum}</span>
+      </div>
     </div>`;
 }
 
@@ -309,18 +355,21 @@ function updateSidebar(features) {
   list.innerHTML = features.map(f => {
     const p    = f.properties;
     const sid  = escapeHtml(p.sensor_id);
-    const stat = escapeHtml(p.environment_status || "");
+    const stat = escapeHtml(p.environment_status || "default");
     const gi   = p.growth_index != null ? Number(p.growth_index).toFixed(1) : "—";
     return `
       <div class="sensor-card" id="card-${sid}" data-sensor-id="${sid}">
-        <h3>${sid}</h3>
-        <div class="meta">
-          <span>기온: ${fmt(p.temperature, " °C")}</span>
-          <span>토양: ${fmt(p.soil_moisture, " %")}</span>
-          <span>습도: ${fmt(p.humidity, " %")}</span>
-          <span>광도: ${fmt(p.light, " lux", 0)}</span>
+        <div class="card-row1">
+          <h3>${sid}</h3>
+          <div class="status-dot-card dot-${stat}"></div>
         </div>
-        ${stat ? `<span class="status-badge badge-${stat}">${stat} · GI ${gi}</span>` : ""}
+        <div class="meta">
+          <span>기온 <span class="meta-val">${fmt(p.temperature, " °C")}</span></span>
+          <span>토양 <span class="meta-val">${fmt(p.soil_moisture, " %")}</span></span>
+          <span>습도 <span class="meta-val">${fmt(p.humidity, " %")}</span></span>
+          <span>광도 <span class="meta-val">${fmt(p.light, " lux", 0)}</span></span>
+        </div>
+        <span class="gi-badge gi-${stat}">GI ${gi} · ${stat}</span>
       </div>`;
   }).join("");
 
@@ -373,17 +422,21 @@ document.getElementById("close-detail").addEventListener("click", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * 현재 지도 중심 좌표를 포함한 VWorld 3D 지도 URL 반환.
- * VWorld 디지털트윈국토(3D) 포털: https://map.vworld.kr
+ * 현재 지도 중심 좌표를 포함한 VWorld 3D 포털 URL 반환.
+ * VWorld 포털 지도는 기본값이 3D 모드입니다.
+ * 올바른 엔드포인트: /map/maps.do (vworldMap.do 아님)
  */
 function getVWorld3DUrl() {
   const view   = olMap.getView();
   const center = ol.proj.toLonLat(view.getCenter());
-  const lon    = center[0].toFixed(6);
-  const lat    = center[1].toFixed(6);
-  const zoom   = Math.round(view.getZoom());
-  // VWorld 3D 포털에 중심 좌표 및 줌 레벨 전달
-  return `https://map.vworld.kr/map/vworldMap.do?apiKey=${VWORLD_API_KEY}&lon=${lon}&lat=${lat}&zoom=${zoom}`;
+  const params = new URLSearchParams({
+    basemap: "map",
+    zoom:    Math.round(view.getZoom()),
+    lat:     center[1].toFixed(6),
+    lon:     center[0].toFixed(6),
+    coord:   "WGS84",
+  });
+  return `https://map.vworld.kr/map/maps.do?${params.toString()}`;
 }
 
 const btn3d = document.getElementById("btn-3d");
