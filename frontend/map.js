@@ -352,10 +352,12 @@ function updateSidebar(features) {
   const fmt = (v, unit = "", d = 1) => v != null ? `${Number(v).toFixed(d)}${unit}` : "—";
 
   // [보안] data-sensor-id + 이벤트 위임으로 XSS 방지
+  // [보안] environment_status는 클래스명으로 사용되므로 화이트리스트로 검증
+  const VALID_STATUSES = new Set(["Good", "Normal", "Stress"]);
   list.innerHTML = features.map(f => {
     const p    = f.properties;
     const sid  = escapeHtml(p.sensor_id);
-    const stat = escapeHtml(p.environment_status || "default");
+    const stat = VALID_STATUSES.has(p.environment_status) ? p.environment_status : "default";
     const gi   = p.growth_index != null ? Number(p.growth_index).toFixed(1) : "—";
     return `
       <div class="sensor-card" id="card-${sid}" data-sensor-id="${sid}">

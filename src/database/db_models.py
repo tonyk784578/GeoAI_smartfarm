@@ -176,11 +176,11 @@ class AggregatedData(Base):
 # 헬퍼 함수
 # ─────────────────────────────────────────────────────────────────────────────
 
-# [보안] 엔진을 모듈 수준 싱글톤으로 유지합니다.
-# 이전 코드는 get_engine()을 호출할 때마다 새로운 연결풀을 생성했습니다.
-# 이는 연결 고갈(connection exhaustion) DoS 공격에 취약했습니다.
-# 싱글톤 패턴으로 하나의 연결풀을 공유합니다.
-_engine = None
+# [보안] 엔진과 세션 팩토리를 모듈 수준 싱글톤으로 유지합니다.
+# 매 호출마다 새로 생성하면 연결 고갈(connection exhaustion) DoS에 취약합니다.
+_engine         = None
+_SessionFactory = None
+
 
 def get_engine():
     """
@@ -200,9 +200,27 @@ def get_engine():
 
 
 def get_session():
-    """새로운 데이터베이스 세션을 열어 반환합니다."""
-    Session = sessionmaker(bind=get_engine())
-    return Session()
+    """
+    새로운 데이터베이스 세션을 열어 반환합니다.
+    세션 팩토리는 싱글톤으로 캐싱합니다 (매 호출마다 재생성 방지).
+    """
+    global _SessionFactory
+    if _SessionFactory is None:
+        _SessionFactory = sessionmaker(bind=get_engine())
+    return _SessionFactory()
+
+
+def get_db():
+    """
+    FastAPI Depends()에서 사용하는 DB 세션 제너레이터.
+    요청 처리가 끝나면 자동으로 세션을 닫습니다.
+    main.py, sensor_api.py 등 모든 라우터에서 공통으로 사용합니다.
+    """
+    db = get_session()
+    try:
+        yield db
+    finally:
+        db.close()
 
 
 def init_db():

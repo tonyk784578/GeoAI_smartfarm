@@ -5,14 +5,14 @@ SmartFarm GeoAI Platform — 개발 서버 실행 스크립트
     python scripts/run_server.py [--host HOST] [--port PORT] [--reload] [--no-seed]
 
 옵션:
-    --host     바인딩 IP (기본: 0.0.0.0 = 모든 인터페이스)
-    --port     포트 번호 (기본: 8000)
+    --host     바인딩 IP (기본: 127.0.0.1 = 로컬호스트 전용)
+    --port     포트 번호 (기본: 6500)
     --reload   코드 변경 시 자동 재시작 (개발 모드)
     --no-seed  최초 시작 시 데모 데이터 삽입 건너뜀
 
 접속 URL:
-    대시보드:   http://localhost:8000
-    API 문서:   http://localhost:8000/docs
+    대시보드:   http://localhost:6500
+    API 문서:   http://localhost:6500/docs
 """
 
 import argparse
@@ -59,10 +59,10 @@ def seed_demo_data():
     try:
         # 2. 기존 데이터 있으면 시딩 건너뜀 (멱등성)
         if db.query(Farm).count() > 0:
-            logger.info("DB에 이미 데이터가 있습니다. 시딩을 건너뜁니다.")
+            logger.info("DB already has data. Skipping seed.")
             return
 
-        logger.info("데모 농장 및 센서 데이터 생성 중...")
+        logger.info("Creating demo farm and sensors...")
 
         # 3. 데모 농장 생성 및 flush (farm.id 확보)
         farm = Farm(
@@ -109,15 +109,15 @@ def seed_demo_data():
         # 5. 커밋
         db.commit()
 
-        logger.info("데모 농장 1개, 센서 %d개 생성 완료.", len(sensors))
+        logger.info("Seeded 1 demo farm and %d sensors.", len(sensors))
         logger.info(
-            "브라우저 콘솔에서 다음 명령으로 테스트 데이터를 추가하세요:\n"
-            "  await seedDemoData('sensor_01', 60)"
+            "Add test data from the browser console: "
+            "await seedDemoData('sensor_01', 60)"
         )
 
     except Exception as e:
         db.rollback()
-        logger.warning("데모 데이터 생성 실패 (DB 연결 문제일 수 있습니다): %s", e)
+        logger.warning("Demo data seed failed (check DB connection): %s", e)
     finally:
         db.close()
 
@@ -131,8 +131,8 @@ def parse_args():
         description="SmartFarm GeoAI Platform 개발 서버"
     )
     parser.add_argument(
-        "--host",    default="0.0.0.0",
-        help="바인딩 주소 (기본: 0.0.0.0)"
+        "--host",    default="127.0.0.1",
+        help="바인딩 주소 (기본: 127.0.0.1 = 로컬호스트 전용)"
     )
     parser.add_argument(
         "--port",    default=6500, type=int,
@@ -161,12 +161,12 @@ def main():
         try:
             seed_demo_data()
         except Exception as e:
-            logger.warning("시딩 실패 (무시하고 서버 시작): %s", e)
+            logger.warning("Seed failed (continuing server startup): %s", e)
 
     import uvicorn
 
     logger.info("=" * 55)
-    logger.info("  SmartFarm GeoAI Platform 서버 시작")
+    logger.info("  SmartFarm GeoAI Platform starting")
     logger.info("  Dashboard: http://localhost:%d", args.port)
     logger.info("  API Docs:  http://localhost:%d/docs", args.port)
     logger.info("=" * 55)

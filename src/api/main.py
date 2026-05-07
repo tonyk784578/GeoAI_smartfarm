@@ -26,11 +26,12 @@ from fastapi import FastAPI, HTTPException, Depends, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.ai.anomaly_detection import detect_anomalies
 from src.ai.growth_model import calculate_growth_index
-from src.database.db_models import Farm, Sensor, SensorData, get_session, init_db
+from src.database.db_models import Farm, Sensor, SensorData, get_db, init_db
 from src.geo.map_service import farms_to_geojson, sensors_to_geojson
 from src.ingestion.sensor_api import router as ingestion_router
 from src.visualization.charts import (
@@ -65,18 +66,18 @@ async def lifespan(app: FastAPI):
     yield 이후: 서버 종료 시 실행 (리소스 정리 등)
     """
     # ── 서버 시작 시 ──────────────────────────────────────────────────────────
-    logger.info("SmartFarm GeoAI 서버 시작 중...")
+    logger.info("SmartFarm GeoAI server starting...")
     try:
         init_db()   # 테이블이 없으면 생성, 있으면 건너뜀
-        logger.info("데이터베이스 초기화 완료.")
+        logger.info("Database initialized successfully.")
     except Exception as e:
         # DB가 없는 환경(테스트 등)에서도 서버가 기동되도록 예외 처리
-        logger.warning("DB 초기화 건너뜀 (DB 연결 불가): %s", e)
+        logger.warning("DB initialization skipped (connection unavailable): %s", e)
 
     yield  # ← 이 시점부터 서버가 요청을 처리합니다
 
     # ── 서버 종료 시 (현재는 별도 정리 작업 없음) ─────────────────────────────
-    logger.info("SmartFarm GeoAI 서버 종료.")
+    logger.info("SmartFarm GeoAI server stopped.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -110,22 +111,6 @@ app.mount("/static", StaticFiles(directory="frontend"), name="static")
 
 # 수신 라우터 등록 (POST /sensor-data, POST /sensor-data/batch)
 app.include_router(ingestion_router)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 의존성: 요청 당 DB 세션
-# ─────────────────────────────────────────────────────────────────────────────
-
-def get_db():
-    """
-    FastAPI Depends()에서 사용하는 DB 세션 생성기.
-    요청 처리가 끝나면 자동으로 세션을 닫습니다.
-    """
-    db = get_session()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -164,16 +149,34 @@ def list_sensors(
         q = q.filter(Sensor.is_active == 1)
 
     sensors = q.all()
-    result  = []
+    if not sensors:
+        return {"sensors": [], "count": 0}
 
-    for s in sensors:
-        # 각 센서의 가장 최근 측정값 조회
-        latest = (
-            db.query(SensorData)
-            .filter(SensorData.sensor_id == s.sensor_id)
-            .order_by(SensorData.timestamp.desc())
-            .first()
+    # [성능] N+1 방지: 한 번의 서브쿼리로 모든 센서의 최신 측정값 일괄 조회
+    sensor_ids = [s.sensor_id for s in sensors]
+    subq = (
+        db.query(
+            SensorData.sensor_id,
+            func.max(SensorData.timestamp).label("max_ts"),
         )
+        .filter(SensorData.sensor_id.in_(sensor_ids))
+        .group_by(SensorData.sensor_id)
+        .subquery()
+    )
+    latest_rows = (
+        db.query(SensorData)
+        .join(
+            subq,
+            (SensorData.sensor_id == subq.c.sensor_id)
+            & (SensorData.timestamp == subq.c.max_ts),
+        )
+        .all()
+    )
+    latest_map = {row.sensor_id: row for row in latest_rows}
+
+    result = []
+    for s in sensors:
+        latest = latest_map.get(s.sensor_id)
         result.append({
             "sensor_id":   s.sensor_id,
             "farm_id":     s.farm_id,

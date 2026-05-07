@@ -190,10 +190,11 @@ async function loadChart(sensorId, chartType) {
     renderChart(figure);
 
   } catch (err) {
+    // [보안] err.message는 서버 detail(sensor_id 포함)을 담을 수 있으므로 반드시 이스케이프
     CHART_CONTAINER.innerHTML = `
       <div class="spinner" style="color:#EF4444; flex-direction:column; gap:0.5rem">
         <span>⚠️ 차트 로드 실패</span>
-        <small style="color:#94A3B8">${err.message}</small>
+        <small style="color:#94A3B8">${escapeHtml(err.message)}</small>
       </div>`;
   }
 }

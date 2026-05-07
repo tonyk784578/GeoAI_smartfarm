@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from src.database.db_models import SensorData, Sensor, get_session
+from src.database.db_models import SensorData, Sensor, get_db
 
 # API 라우터 생성 (main.py에서 include_router로 등록)
 router = APIRouter(tags=["ingestion"])
@@ -105,22 +105,6 @@ class SensorPayloadResponse(BaseModel):
     sensor_id: str
     timestamp: str
     record_id: Optional[int] = None  # DB에 저장된 레코드 PK
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 의존성: 요청 당 DB 세션
-# ─────────────────────────────────────────────────────────────────────────────
-
-def get_db():
-    """
-    FastAPI Depends에서 사용하는 DB 세션 생성기.
-    요청이 끝나면 자동으로 세션을 닫습니다.
-    """
-    db = get_session()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────

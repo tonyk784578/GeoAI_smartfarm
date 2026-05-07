@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from geoalchemy2.shape import to_shape
 from shapely.geometry import mapping  # [수정] 실제 사용하는 것만 import
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.database.db_models import Farm, Sensor, SensorData
@@ -81,30 +82,50 @@ def sensors_to_geojson(sensors: list[Sensor], db: Session) -> dict:
     Returns:
         GeoJSON FeatureCollection
     """
-    features = []
-    for sensor in sensors:
-        # 해당 센서의 가장 최근 측정값 조회
-        latest_row = (
-            db.query(SensorData)
-            .filter(SensorData.sensor_id == sensor.sensor_id)
-            .order_by(SensorData.timestamp.desc())
-            .first()
+    if not sensors:
+        return {"type": "FeatureCollection", "features": []}
+
+    sensor_ids = [s.sensor_id for s in sensors]
+
+    # [성능] N+1 방지: 1회 서브쿼리로 모든 센서의 최신 timestamp를 가져온 후 JOIN
+    # 1. 센서별 최신 timestamp 서브쿼리
+    subq = (
+        db.query(
+            SensorData.sensor_id,
+            func.max(SensorData.timestamp).label("max_ts"),
         )
+        .filter(SensorData.sensor_id.in_(sensor_ids))
+        .group_by(SensorData.sensor_id)
+        .subquery()
+    )
+    # 2. 최신 timestamp에 해당하는 전체 행 JOIN
+    latest_rows = (
+        db.query(SensorData)
+        .join(
+            subq,
+            (SensorData.sensor_id == subq.c.sensor_id)
+            & (SensorData.timestamp == subq.c.max_ts),
+        )
+        .all()
+    )
+    # 3. sensor_id → 최신 측정값 딕셔너리로 변환
+    latest_map: dict[str, dict] = {
+        row.sensor_id: {
+            "soil_moisture":      row.soil_moisture,
+            "temperature":        row.temperature,
+            "humidity":           row.humidity,
+            "light":              row.light,
+            "growth_index":       row.growth_index,
+            "environment_status": row.environment_status,
+            "timestamp":          row.timestamp.isoformat(),
+        }
+        for row in latest_rows
+    }
 
-        latest = None
-        if latest_row:
-            latest = {
-                "soil_moisture":      latest_row.soil_moisture,
-                "temperature":        latest_row.temperature,
-                "humidity":           latest_row.humidity,
-                "light":              latest_row.light,
-                "growth_index":       latest_row.growth_index,
-                "environment_status": latest_row.environment_status,
-                "timestamp":          latest_row.timestamp.isoformat(),
-            }
-
-        features.append(sensor_to_geojson_feature(sensor, latest))
-
+    features = [
+        sensor_to_geojson_feature(sensor, latest_map.get(sensor.sensor_id))
+        for sensor in sensors
+    ]
     return {"type": "FeatureCollection", "features": features}
 
 
